@@ -3,6 +3,9 @@ name: Compilar APK
 on:
   push:
     branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 permissions:
@@ -35,16 +38,28 @@ jobs:
 
       - name: Compilar
         shell: bash
+        working-directory: android
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee ../build.log
 
-      - name: Guardar o APK
+      - name: Guardar o APK (aba Actions)
         uses: actions/upload-artifact@v4
         with:
-          name: ControleRemoto-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: LanMusic-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publicar o APK na aba Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk LanMusic.apk
+          gh release delete apk-atual --yes --cleanup-tag 2>/dev/null || true
+          gh release create apk-atual LanMusic.apk \
+            --title "LAN Music (APK mais recente)" \
+            --notes "APK de teste para Android 6.0+. Baixe LanMusic.apk e instale."
 
       - name: Guardar o log do erro no repositorio (so se falhar)
         if: failure()
@@ -54,8 +69,6 @@ jobs:
           cp build.log /tmp/logpub/build.log 2>/dev/null || echo "sem build.log (falhou antes do Gradle)" > /tmp/logpub/build.log
           echo "--- resultado de cada passo ---" >> /tmp/logpub/build.log
           echo "checkout=${{ steps.s1.outcome }} java=${{ steps.s2.outcome }} android=${{ steps.s3.outcome }} gradle=${{ steps.s4.outcome }}" >> /tmp/logpub/build.log
-          echo "--- ambiente ---" >> /tmp/logpub/build.log
-          (java -version; gradle --version; ls; echo ANDROID_HOME=$ANDROID_HOME) >> /tmp/logpub/build.log 2>&1 || true
           cd /tmp/logpub
           git init -q -b build-log
           git config user.name "build-bot"
