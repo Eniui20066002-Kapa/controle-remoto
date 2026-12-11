@@ -6,22 +6,30 @@ Servidor de Músicas (LAN)
   que deve ser digitado no aplicativo Android.
 - Lê .mp3, .ogg, .opus, .mp4, .m4a, .aac, .flac e .wav (subpastas incluídas).
 
-Dependência opcional (recomendada, para ler título/artista/duração):
-    pip install mutagen
+A leitura de título/artista/duração usa a biblioteca "mutagen", que já vem
+embutida na pasta "vendor" (não precisa instalar nada).
 """
 
+import glob
 import hashlib
 import json
 import os
 import re
 import socket
+import sys
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# mutagen embutido (um .whl é um zip e pode ser importado direto, sem instalar)
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _wheel in glob.glob(os.path.join(_HERE, "vendor", "*.whl")):
+    if _wheel not in sys.path:
+        sys.path.append(_wheel)
+
 try:
     from mutagen import File as MutagenFile
-except Exception:  # mutagen não instalado
+except Exception:  # mutagen indisponível
     MutagenFile = None
 
 EXTENSIONS = {
@@ -61,17 +69,30 @@ def read_metadata(path):
     title = os.path.splitext(os.path.basename(path))[0]
     artist = album = ""
     duration_ms = 0
-    if MutagenFile is not None:
-        try:
-            f = MutagenFile(path, easy=True)
-            if f is not None:
+    if MutagenFile is None:
+        return title, artist, album, duration_ms
+
+    # 1) duração (não depende das tags)
+    try:
+        f = MutagenFile(path)
+        if f is not None:
+            length = getattr(getattr(f, "info", None), "length", 0) or 0
+            duration_ms = int(length * 1000)
+    except Exception:
+        pass
+
+    # 2) tags simplificadas (título/artista/álbum)
+    try:
+        f = MutagenFile(path, easy=True)
+        if f is not None:
+            title = _tag(f, "title") or title
+            artist = _tag(f, "artist") or _tag(f, "albumartist")
+            album = _tag(f, "album")
+            if not duration_ms:
                 length = getattr(getattr(f, "info", None), "length", 0) or 0
                 duration_ms = int(length * 1000)
-                title = _tag(f, "title") or title
-                artist = _tag(f, "artist")
-                album = _tag(f, "album")
-        except Exception:
-            pass
+    except Exception:
+        pass
     return title, artist, album, duration_ms
 
 
@@ -322,7 +343,7 @@ def main():
     ttk.Label(frame, textvariable=info, foreground="#555555", wraplength=390).pack(side="bottom", anchor="w")
 
     if MutagenFile is None:
-        info.set("Dica: instale o 'mutagen' (pip install mutagen) para ver título, artista e duração.")
+        info.set("Aviso: pasta 'vendor' não encontrada; título, autor e duração não serão lidos.")
 
     def choose_folder():
         folder = filedialog.askdirectory(title="Escolha a pasta com as músicas")
@@ -340,7 +361,7 @@ def main():
         url_row.pack(fill="x", pady=(2, 0))
         choose_btn.configure(text="Trocar pasta")
         if MutagenFile is not None:
-            info.set("Novas músicas aparecem ao puxar a lista para atualizar no app.")
+            info.set("Músicas novas aparecem ao atualizar a lista no app.")
 
     choose_btn.configure(command=choose_folder)
 

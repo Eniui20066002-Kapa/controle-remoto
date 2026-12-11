@@ -1,86 +1,156 @@
 package com.kapa.lanmusic
 
 import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
 import android.text.InputType
-import android.view.Menu
-import android.view.MenuItem
+import android.text.TextWatcher
 import android.view.View
-import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ListView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.SearchView
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.session.MediaController
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     private lateinit var adapter: SongAdapter
-    private lateinit var swipe: SwipeRefreshLayout
     private lateinit var emptyText: TextView
-    private lateinit var miniPlayer: View
-    private lateinit var miniTitle: TextView
-    private lateinit var miniArtist: TextView
-    private lateinit var miniPlay: ImageButton
+    private lateinit var loadingBox: View
+    private lateinit var loadingText: TextView
+    private lateinit var nowPlaying: TextView
+    private lateinit var seek: SeekBar
+    private lateinit var timeCurrent: TextView
+    private lateinit var timeTotal: TextView
+    private lateinit var btnPlay: ImageButton
+    private lateinit var btnShuffle: ImageButton
+    private lateinit var btnRepeat: ImageButton
 
     private var allSongs: List<Song> = emptyList()
     private var visibleSongs: List<Song> = emptyList()
     private var query = ""
     private var base = ""
-    private var controller: MediaController? = null
+    private var listLoading = false
+    private var dragging = false
+    private var player: Player? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            updateProgress()
+            handler.postDelayed(this, 500)
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
-            updateMini()
+            updateControls()
+            updateLoading()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Toast.makeText(this@MainActivity, R.string.play_error, Toast.LENGTH_LONG).show()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        setSupportActionBar(findViewById(R.id.toolbar))
 
-        swipe = findViewById(R.id.swipe)
         emptyText = findViewById(R.id.emptyText)
-        miniPlayer = findViewById(R.id.miniPlayer)
-        miniTitle = findViewById(R.id.miniTitle)
-        miniArtist = findViewById(R.id.miniArtist)
-        miniPlay = findViewById(R.id.miniPlay)
+        loadingBox = findViewById(R.id.loadingBox)
+        loadingText = findViewById(R.id.loadingText)
+        nowPlaying = findViewById(R.id.nowPlaying)
+        seek = findViewById(R.id.seek)
+        timeCurrent = findViewById(R.id.timeCurrent)
+        timeTotal = findViewById(R.id.timeTotal)
+        btnPlay = findViewById(R.id.btnPlay)
+        btnShuffle = findViewById(R.id.btnShuffle)
+        btnRepeat = findViewById(R.id.btnRepeat)
 
-        adapter = SongAdapter { position -> playAt(position) }
-        val recycler = findViewById<RecyclerView>(R.id.recycler)
-        recycler.layoutManager = LinearLayoutManager(this)
-        recycler.adapter = adapter
+        adapter = SongAdapter(this)
+        val list = findViewById<ListView>(R.id.list)
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, position, _ -> playAt(position) }
 
-        swipe.setOnRefreshListener { load() }
+        findViewById<View>(R.id.btnRefresh).setOnClickListener { load() }
+        findViewById<View>(R.id.btnServer).setOnClickListener { showServerDialog() }
 
-        miniPlayer.setOnClickListener { startActivity(Intent(this, PlayerActivity::class.java)) }
-        miniPlay.setOnClickListener {
-            controller?.let { if (it.isPlaying) it.pause() else it.play() }
+        findViewById<EditText>(R.id.search).addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString().orEmpty()
+                applyFilter()
+            }
+        })
+
+        // ---- botões de reprodução ----
+        btnPlay.setOnClickListener { onPlayPause() }
+        findViewById<View>(R.id.btnNext).setOnClickListener {
+            val p = PlayerHolder.get(this)
+            if (p.mediaItemCount > 0) p.seekToNext()
         }
-        findViewById<ImageButton>(R.id.miniNext).setOnClickListener { controller?.seekToNext() }
+        findViewById<View>(R.id.btnPrev).setOnClickListener {
+            val p = PlayerHolder.get(this)
+            if (p.mediaItemCount > 0) p.seekToPrevious()
+        }
+        btnShuffle.setOnClickListener {
+            val p = PlayerHolder.get(this)
+            p.shuffleModeEnabled = !p.shuffleModeEnabled
+            Toast.makeText(
+                this,
+                if (p.shuffleModeEnabled) R.string.shuffle_on else R.string.shuffle_off,
+                Toast.LENGTH_SHORT
+            ).show()
+            updateControls()
+        }
+        btnRepeat.setOnClickListener {
+            val p = PlayerHolder.get(this)
+            val (mode, label) = when (p.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL to R.string.repeat_all
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE to R.string.repeat_one
+                else -> Player.REPEAT_MODE_OFF to R.string.repeat_off
+            }
+            p.repeatMode = mode
+            Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
+            updateControls()
+        }
+
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) timeCurrent.text = formatTime(progress.toLong())
+            }
+
+            override fun onStartTrackingTouch(sb: SeekBar) {
+                dragging = true
+            }
+
+            override fun onStopTrackingTouch(sb: SeekBar) {
+                dragging = false
+                val p = PlayerHolder.get(this@MainActivity)
+                if (p.mediaItemCount > 0) p.seekTo(sb.progress.toLong())
+            }
+        })
 
         if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
 
         base = Prefs.getBase(this)
@@ -89,66 +159,47 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        PlayerConnection.connect(this) { mc ->
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@connect
-            controller?.removeListener(playerListener)
-            controller = mc
-            mc.addListener(playerListener)
-            updateMini()
-        }
+        val p = PlayerHolder.get(this)
+        player = p
+        p.addListener(playerListener)
+        updateControls()
+        updateLoading()
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
     }
 
     override fun onStop() {
-        controller?.removeListener(playerListener)
-        controller = null
+        handler.removeCallbacks(ticker)
+        player?.removeListener(playerListener)
         super.onStop()
-    }
-
-    // ---------------------------------------------------------------- menu
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.menu_main, menu)
-        val searchView = menu.findItem(R.id.action_search).actionView as SearchView
-        searchView.queryHint = getString(R.string.search)
-        searchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-            override fun onQueryTextSubmit(text: String?): Boolean = false
-            override fun onQueryTextChange(newText: String?): Boolean {
-                query = newText.orEmpty()
-                applyFilter()
-                return true
-            }
-        })
-        return true
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-        R.id.action_refresh -> { load(); true }
-        R.id.action_server -> { showServerDialog(); true }
-        else -> super.onOptionsItemSelected(item)
     }
 
     // ---------------------------------------------------------------- dados
     private fun load() {
         base = Prefs.getBase(this)
         if (base.isEmpty()) {
-            swipe.isRefreshing = false
             showServerDialog()
             return
         }
-        swipe.isRefreshing = true
+        listLoading = true
+        updateLoading()
         val address = base
         Thread {
             try {
                 val songs = Api.fetchSongs(address)
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
-                    swipe.isRefreshing = false
+                    listLoading = false
                     allSongs = songs
                     applyFilter()
+                    updateLoading()
+                    updateProgress()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
-                    swipe.isRefreshing = false
+                    listLoading = false
+                    updateLoading()
                     if (allSongs.isEmpty()) {
                         showMessage(getString(R.string.connect_error, address))
                     } else {
@@ -179,19 +230,7 @@ class MainActivity : AppCompatActivity() {
         emptyText.visibility = View.VISIBLE
     }
 
-    // ---------------------------------------------------------------- player
-    private fun playAt(index: Int) {
-        val list = visibleSongs
-        val address = base
-        if (index !in list.indices) return
-        PlayerConnection.connect(this) { mc ->
-            mc.setMediaItems(list.map { it.toMediaItem(address) }, index, 0L)
-            mc.prepare()
-            mc.play()
-            startActivity(Intent(this, PlayerActivity::class.java))
-        }
-    }
-
+    // ---------------------------------------------------------------- reprodução
     private fun Song.toMediaItem(address: String): MediaItem =
         MediaItem.Builder()
             .setMediaId(id)
@@ -205,21 +244,104 @@ class MainActivity : AppCompatActivity() {
             )
             .build()
 
-    private fun updateMini() {
-        val mc = controller
-        if (mc == null || mc.mediaItemCount == 0) {
-            miniPlayer.visibility = View.GONE
-            adapter.currentId = null
+    private fun startPlayback(index: Int) {
+        val list = visibleSongs
+        if (index !in list.indices) return
+        try {
+            startService(Intent(this, PlaybackService::class.java))
+        } catch (e: Exception) {
+            // sem o serviço a música ainda toca, só não continua em segundo plano
+        }
+        val p = PlayerHolder.get(this)
+        val address = base
+        p.setMediaItems(list.map { it.toMediaItem(address) }, index, 0L)
+        p.prepare()
+        p.play()
+    }
+
+    private fun playAt(index: Int) = startPlayback(index)
+
+    private fun onPlayPause() {
+        val p = PlayerHolder.get(this)
+        if (p.mediaItemCount == 0) {
+            startPlayback(0) // nada carregado: toca a primeira da lista
             return
         }
-        val md = mc.mediaMetadata
-        miniTitle.text = md.title ?: ""
-        miniArtist.text = md.artist ?: ""
-        miniPlay.setImageResource(
-            if (mc.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED &&
+            p.playbackState != Player.STATE_IDLE
+        if (playing) {
+            p.pause()
+        } else {
+            if (p.playbackState == Player.STATE_IDLE) p.prepare()
+            if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+            p.play()
+        }
+    }
+
+    // ---------------------------------------------------------------- interface
+    private fun updateControls() {
+        val p = player ?: return
+        val item = p.currentMediaItem
+        if (item == null) {
+            nowPlaying.text = getString(R.string.nothing_playing)
+        } else {
+            val title = p.mediaMetadata.title?.toString().orEmpty()
+            val artist = p.mediaMetadata.artist?.toString().orEmpty()
+            nowPlaying.text = if (artist.isBlank()) title else "$title - $artist"
+        }
+        adapter.currentId = item?.mediaId
+
+        val playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED &&
+            p.playbackState != Player.STATE_IDLE
+        btnPlay.setImageResource(
+            if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         )
-        miniPlayer.visibility = View.VISIBLE
-        adapter.currentId = mc.currentMediaItem?.mediaId
+        btnShuffle.alpha = if (p.shuffleModeEnabled) 1f else 0.4f
+        btnRepeat.alpha = if (p.repeatMode != Player.REPEAT_MODE_OFF) 1f else 0.4f
+        updateProgress()
+    }
+
+    private fun updateProgress() {
+        val p = player ?: return
+        if (dragging) return
+        val has = p.mediaItemCount > 0
+        seek.isEnabled = has
+        if (!has) {
+            seek.max = 0
+            seek.progress = 0
+            timeCurrent.text = "0:00"
+            timeTotal.text = "--:--"
+            return
+        }
+        var duration = p.duration
+        if (duration == C.TIME_UNSET || duration <= 0L) {
+            val id = p.currentMediaItem?.mediaId
+            duration = allSongs.firstOrNull { it.id == id }?.durationMs ?: 0L
+        }
+        val position = p.currentPosition.coerceAtLeast(0L)
+        seek.max = duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        seek.progress = position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        timeCurrent.text = formatTime(position)
+        timeTotal.text = if (duration > 0) formatTime(duration) else "--:--"
+    }
+
+    /** Caixa central com a barra fina: lista, música, tudo que estiver carregando. */
+    private fun updateLoading() {
+        val p = player
+        when {
+            listLoading -> showLoading(getString(R.string.loading_list))
+            p != null && p.mediaItemCount > 0 && p.playWhenReady &&
+                p.playbackState == Player.STATE_BUFFERING -> {
+                val title = p.mediaMetadata.title?.toString().orEmpty()
+                showLoading(getString(R.string.loading_song, title))
+            }
+            else -> loadingBox.visibility = View.GONE
+        }
+    }
+
+    private fun showLoading(text: String) {
+        loadingText.text = text
+        loadingBox.visibility = View.VISIBLE
     }
 
     // ---------------------------------------------------------------- servidor
@@ -231,18 +353,12 @@ class MainActivity : AppCompatActivity() {
             setSingleLine()
             setSelection(text.length)
         }
-        val pad = (20 * resources.displayMetrics.density).toInt()
+        val pad = (16 * resources.displayMetrics.density).toInt()
         val container = FrameLayout(this).apply {
             setPadding(pad, pad / 2, pad, 0)
-            addView(
-                input,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
+            addView(input, FrameLayout.LayoutParams(-1, -2))
         }
-        MaterialAlertDialogBuilder(this)
+        AlertDialog.Builder(this)
             .setTitle(R.string.server_title)
             .setMessage(R.string.server_message)
             .setView(container)
@@ -251,6 +367,7 @@ class MainActivity : AppCompatActivity() {
                 if (value.isNotEmpty()) {
                     Prefs.setBase(this, value)
                     allSongs = emptyList()
+                    applyFilter()
                     load()
                 }
             }

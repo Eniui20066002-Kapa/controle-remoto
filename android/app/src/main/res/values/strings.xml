@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">LAN Music</string>
-    <string name="search">Buscar</string>
+    <string name="search_hint">Buscar música...</string>
     <string name="refresh">Atualizar</string>
     <string name="server">Servidor</string>
     <string name="server_title">Endereço do servidor</string>
@@ -8,18 +8,23 @@
     <string name="server_message">Digite o endereço que aparece na janela do servidor Python no seu PC.</string>
     <string name="save">Salvar</string>
     <string name="cancel">Cancelar</string>
-    <string name="player_title">Tocando agora</string>
     <string name="shuffle">Aleatório</string>
     <string name="repeat">Repetir</string>
     <string name="previous">Anterior</string>
     <string name="next">Próxima</string>
     <string name="play_pause">Tocar/Pausar</string>
+    <string name="nothing_playing">Nenhuma música tocando</string>
+    <string name="loading_list">Carregando lista de músicas...</string>
+    <string name="loading_song">Carregando música:\n%1$s</string>
     <string name="empty_no_songs">Nenhuma música encontrada na pasta do servidor.</string>
     <string name="empty_filter">Nenhuma música corresponde à busca.</string>
-    <string name="connect_error">Não consegui conectar em %1$s\n\nConfira se o servidor está aberto no PC, se o celular está no mesmo Wi-Fi e se o endereço está certo (ícone de engrenagem).</string>
+    <string name="connect_error">Não consegui conectar em %1$s\n\nConfira se o servidor está aberto no PC, se o celular está no mesmo Wi-Fi e se o endereço está certo (botão de engrenagem).</string>
     <string name="refresh_error">Falha ao atualizar a lista.</string>
     <string name="play_error">Erro ao tocar a música.</string>
     <string name="repeat_off">Repetir: desligado</string>
     <string name="repeat_all">Repetir: todas</string>
     <string name="repeat_one">Repetir: esta música</string>
+    <string name="shuffle_on">Aleatório: ligado</string>
+    <string name="shuffle_off">Aleatório: desligado</string>
+    <string name="unknown_artist">Autor desconhecido</string>
 </resources>

@@ -1,10 +1,4 @@
 <resources>
-    <style name="Theme.LanMusic" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/primary</item>
-        <item name="colorPrimaryDark">@color/primary_dark</item>
-        <item name="colorPrimaryVariant">@color/primary_dark</item>
-        <item name="colorOnPrimary">@color/white</item>
-        <item name="colorSecondary">@color/accent</item>
-        <item name="colorOnSecondary">@color/white</item>
-    </style>
+    <!-- Tema "clássico" (visual quadradão do Android 2.3) -->
+    <style name="Theme.LanMusic" parent="@android:style/Theme.Black.NoTitleBar" />
 </resources>

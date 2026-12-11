@@ -10,8 +10,7 @@ android/  -> aplicativo Android (Kotlin, minSdk 23)
 ## 1) Servidor no PC
 
 1. Instale o Python 3 (com tkinter, que já vem no instalador oficial do Windows).
-2. Opcional, mas recomendado, para mostrar título, artista e duração:
-   `pip install mutagen`
+2. Nada mais para instalar: a biblioteca que lê título, autor e duração (`mutagen`) já vem na pasta `server/vendor`. Mantenha a pasta `vendor` junto do `.pyw`.
 3. Dê dois cliques em `server/servidor_musicas.pyw` (abre sem janela de CMD).
 4. Clique em **Selecionar pasta de músicas**. A janela mostra o endereço, por exemplo `http://192.168.0.10:8000`.
 5. Na primeira vez, o Windows pergunta sobre o firewall: permita em **redes privadas**.
@@ -23,8 +22,9 @@ Formatos: `.mp3`, `.ogg`, `.opus`, `.mp4` (só o áudio), `.m4a`, `.aac`, `.flac
 1. Baixe o `LanMusic.apk` em **Releases** (gerado automaticamente pelo GitHub Actions) e instale
    (permita "fontes desconhecidas").
 2. Abra o app e digite o endereço da janela do servidor (ex.: `192.168.0.10:8000`).
-3. A lista aparece com título, artista e duração. Toque numa música para abrir o player.
-   Puxe a lista para baixo para atualizar quando adicionar músicas na pasta.
+3. A lista mostra título, autor, tipo do arquivo e duração. Toque numa música para tocar direto;
+   o controle (barra de tempo, anterior, play/pause, próxima, aleatório e repetir) fica embaixo da lista.
+   Use o botão de atualizar (setas) quando adicionar músicas na pasta.
 
 Celular e PC precisam estar na mesma rede. Dica: reserve um IP fixo para o PC no roteador.
 
