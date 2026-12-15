@@ -1,6 +1,7 @@
 package com.kapa.lanmusic
 
 import android.app.Activity
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -36,7 +37,16 @@ class SongAdapter(private val activity: Activity) : BaseAdapter() {
         view.findViewById<TextView>(R.id.itemSubtitle).text = artist + " • " + song.ext.uppercase()
         view.findViewById<TextView>(R.id.itemDuration).text =
             if (song.durationMs > 0) formatTime(song.durationMs) else "--:--"
-        view.isActivated = song.id == currentId
+
+        // música tocando: cor da capa (vinda do servidor) ou o laranja padrão
+        when {
+            song.id != currentId -> view.setBackgroundColor(0)
+            song.color != 0 -> view.background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(song.color, shade(song.color, 0.6f))
+            )
+            else -> view.setBackgroundResource(R.drawable.bg_item)
+        }
         return view
     }
 }
